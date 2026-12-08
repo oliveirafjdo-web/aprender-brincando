@@ -24,6 +24,8 @@ const UI = {
     desafio: "Desafio", memoria: "Memória", nome: "Meu nome", tracar: "Traçar", frases: "Frases",
     ouvir: "🔊 Ouvir de novo", outra: "🔁 De novo", qualNome: "Qual é o seu nome?", salvar: "Salvar",
     limpar: "🧽", letraFigura: "Letra + figura", numQtd: "Número + quantidade",
+    pintar: "Pintar", corrida: "Corrida", livre: "Livre", apagarTudo: "🗑️ Apagar tudo", apagarPergunta: "Apagar tudo?",
+    turbo: "Turbo", acelerar: "Acelerar", carro: "Carro", moto: "Moto",
   },
   en: {
     titulo: "Learn & Play", aprender: "Learn", jogar: "Play",
@@ -32,6 +34,8 @@ const UI = {
     desafio: "Challenge", memoria: "Memory", nome: "My name", tracar: "Trace", frases: "Phrases",
     ouvir: "🔊 Listen again", outra: "🔁 Again", qualNome: "What is your name?", salvar: "Save",
     limpar: "🧽", letraFigura: "Letter + picture", numQtd: "Number + amount",
+    pintar: "Paint", corrida: "Race", livre: "Free", apagarTudo: "🗑️ Clear all", apagarPergunta: "Clear everything?",
+    turbo: "Turbo", acelerar: "Gas", carro: "Car", moto: "Motorcycle",
   },
 };
 const t = k => UI[idioma][k];
@@ -116,6 +120,7 @@ const SECOES = [
   { id: "frutas", icone: "🍓" }, { id: "corpo", icone: "🙂" }, { id: "transportes", icone: "🚗" },
   { id: "desafio", icone: "🎯", jogo: true }, { id: "memoria", icone: "🃏", jogo: true },
   { id: "nome", icone: "✍️", jogo: true }, { id: "tracar", icone: "✏️", jogo: true },
+  { id: "pintar", icone: "🖌️", jogo: true }, { id: "corrida", icone: "🏁", jogo: true },
   { id: "frases", icone: "💬", soGravar: true },
 ];
 const secaoVisivel = s => (!s.soPt || idioma === "pt") && (!s.soGravar || modoGravar);
@@ -412,7 +417,7 @@ function render() {
   conteudo.innerHTML = "";
   window.scrollTo(0, 0);
   if (!secao) return telaInicio();
-  ({ silabas: telaSilabas, desafio: telaDesafio, memoria: telaMemoria, nome: telaNome, tracar: telaTracar }[id] || telaCategoria)(id);
+  ({ silabas: telaSilabas, desafio: telaDesafio, memoria: telaMemoria, nome: telaNome, tracar: telaTracar, pintar: telaPintar, corrida: telaCorrida }[id] || telaCategoria)(id);
 }
 const ir = id => { location.hash = id; };
 window.addEventListener("hashchange", render);
@@ -674,6 +679,474 @@ function telaTracar() {
     }
   };
   $("#tLimpar").onclick = () => { ctx.clearRect(0, 0, S, S); terminado = false; };
+}
+
+// ---------- Pintar ----------
+const pC = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+const pE = (cx, cy, rx, ry) => `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z`;
+const pR = (x, y, w, h, r = 0) => r
+  ? `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${-(w - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${-r}v${-(h - 2 * r)}a${r} ${r} 0 0 1 ${r} ${-r}Z`
+  : `M${x} ${y}h${w}v${h}h${-w}Z`;
+const pPoli = pts => "M" + pts.map(q => q.map(n => +n.toFixed(2)).join(" ")).join("L") + "Z";
+const pEstrela = (cx, cy, R, r, n) => pPoli(Array.from({ length: n * 2 }, (_, i) => {
+  const a = -Math.PI / 2 + i * Math.PI / n, d = i % 2 ? r : R;
+  return [cx + d * Math.cos(a), cy + d * Math.sin(a)];
+}));
+
+// Desenhos para colorir (coordenadas de 0 a 100). As regiões de baixo vêm primeiro.
+const DESENHOS = [
+  { id: "carro", emoji: "🚗", pt: "carro", en: "car", regioes: [
+    "M8 62 L8 50 Q8 44 16 43 L28 42 L38 28 Q40 25 45 25 L66 25 Q71 25 74 29 L82 42 L90 44 Q94 46 94 52 L94 62 Z",
+    "M33 41 L42 30 L54 30 L54 41 Z", "M58 41 L58 30 L68 30 Q70 30 71 32 L77 41 Z", pC(90, 50, 2.5),
+    pC(26, 64, 10), pC(26, 64, 4.5), pC(76, 64, 10), pC(76, 64, 4.5)], linhas: "M56 43V60M60 48H64" },
+  { id: "moto", emoji: "🏍️", pt: "moto", en: "motorcycle", regioes: [
+    pR(12, 56, 28, 5, 2.5), pC(22, 68, 14), pC(22, 68, 6), pC(80, 68, 14), pC(80, 68, 6),
+    "M68 30 L74 30 L83 68 L77 68 Z", "M24 62 L36 48 L70 46 L76 58 L62 66 L34 68 Z",
+    "M26 50 Q26 42 34 42 L52 42 Q55 42 55 46 L55 50 Z", "M50 48 Q52 38 62 38 L70 40 L72 48 Z",
+    pR(60, 26, 22, 5, 2.5), pC(84, 44, 5)] },
+  { id: "casa", emoji: "🏠", pt: "casa", en: "house", regioes: [
+    pR(64, 18, 10, 22), pR(18, 48, 64, 44), "M8 50 L50 14 L92 50 Z", pR(42, 64, 16, 28, 3),
+    pR(24, 58, 13, 13, 2), pR(63, 58, 13, 13, 2), pC(54, 79, 1.5)],
+    linhas: "M30.5 58V71M24 64.5H37M69.5 58V71M63 64.5H76" },
+  { id: "sol", emoji: "☀️", pt: "sol", en: "sun", regioes: [
+    pEstrela(50, 50, 48, 30, 12), pC(50, 50, 26), pC(41, 45, 3), pC(59, 45, 3), pC(35, 55, 4), pC(65, 55, 4)],
+    linhas: "M40 57 Q50 66 60 57" },
+  { id: "flor", emoji: "🌸", pt: "flor", en: "flower", regioes: [
+    pR(47, 50, 6, 46, 2), "M50 78 Q30 62 22 72 Q34 86 50 82 Z", "M50 70 Q70 54 78 64 Q66 78 50 74 Z",
+    ...[0, 1, 2, 3, 4, 5].map(i => pC(50 + 16 * Math.cos(i * Math.PI / 3), 34 + 16 * Math.sin(i * Math.PI / 3), 11)),
+    pC(50, 34, 10)] },
+  { id: "peixe", emoji: "🐟", pt: "peixe", en: "fish", regioes: [
+    "M44 30 Q54 12 66 30 Z", "M24 50 L4 32 L10 50 L4 68 Z", pE(52, 50, 34, 22),
+    "M38 32 Q44 50 38 68 L46 70 Q52 50 46 30 Z", pC(72, 44, 5), pC(73, 44, 2)], linhas: "M85 54 L79 55" },
+  { id: "borboleta", emoji: "🦋", pt: "borboleta", en: "butterfly", regioes: [
+    pE(32, 36, 20, 18), pE(68, 36, 20, 18), pE(34, 66, 15, 14), pE(66, 66, 15, 14),
+    pC(30, 34, 6), pC(70, 34, 6), pC(34, 68, 5), pC(66, 68, 5), pE(50, 52, 5, 28), pC(50, 21, 6)],
+    linhas: "M48 16 Q42 6 36 7M52 16 Q58 6 64 7" },
+  { id: "foguete", emoji: "🚀", pt: "foguete", en: "rocket", regioes: [
+    "M40 80 Q50 100 60 80 Z", "M37 60 L20 84 L37 80 Z", "M63 60 L80 84 L63 80 Z",
+    "M36 82 L36 40 Q36 20 50 6 Q64 20 64 40 L64 82 Z", "M40 24 Q44 14 50 6 Q56 14 60 24 Z",
+    pR(36, 64, 28, 6), pC(50, 44, 9), pC(50, 44, 5)] },
+  { id: "estrela", emoji: "⭐", pt: "estrela", en: "star", regioes: [
+    pEstrela(50, 54, 46, 19, 5), pC(43, 50, 3), pC(57, 50, 3)], linhas: "M44 60 Q50 65 56 60" },
+  { id: "coracao", emoji: "❤️", pt: "coração", en: "heart", regioes: [
+    "M50 88 C20 66 6 48 10 30 C14 12 40 10 50 28 C60 10 86 12 90 30 C94 48 80 66 50 88 Z",
+    "M50 72 C32 60 24 50 26 40 C28 30 42 30 50 40 C58 30 72 30 74 40 C76 50 68 60 50 72 Z"] },
+  { id: "arvore", emoji: "🌳", pt: "árvore", en: "tree", regioes: [
+    pR(43, 58, 14, 38, 2), pC(30, 50, 18), pC(70, 50, 18), pC(50, 34, 24),
+    pC(40, 40, 4), pC(60, 28, 4), pC(64, 52, 4), pC(30, 54, 4), pC(50, 50, 4)] },
+  { id: "gato", emoji: "🐱", pt: "gato", en: "cat", regioes: [
+    "M22 40 L26 8 L46 26 Z", "M78 40 L74 8 L54 26 Z", "M28 30 L29 16 L39 25 Z", "M72 30 L71 16 L61 25 Z",
+    pC(50, 54, 32), pE(38, 48, 5, 7), pE(62, 48, 5, 7), "M45 60 L55 60 L50 65 Z"],
+    linhas: "M18 56 L36 60M18 64 L36 63M82 56 L64 60M82 64 L64 63M50 65V69M50 69 Q44 74 40 69M50 69 Q56 74 60 69" },
+];
+
+const CORES_SOLIDAS = ["#e03131", "#fd7e14", "#fcc419", "#94d82d", "#2f9e44", "#4dabf7", "#1c7ed6", "#7048e8",
+  "#f06595", "#f3c9a5", "#8d5524", "#868e96", "#212529", "#ffffff"].map(hex => ({ hex }));
+// [escuro, médio, claro, brilho]
+const CORES_METAL = [
+  ["#9c7a00", "#d4af37", "#f5d76e", "#fff6c8"], ["#707b86", "#aab4be", "#dde3e8", "#ffffff"],
+  ["#6e3f12", "#b0702a", "#d9a066", "#f6d2a8"], ["#7a2e12", "#b8572e", "#e3895f", "#ffc9a8"],
+  ["#7a0f14", "#d0242e", "#ff6b72", "#ffd6d8"], ["#9c2b63", "#e0679f", "#f7a8cc", "#ffe3f0"],
+  ["#123a8a", "#2f6fe0", "#7fb0ff", "#dcebff"], ["#145c2c", "#2fa352", "#7fe0a0", "#e0ffe9"],
+  ["#3f1a7a", "#7a44d0", "#b593f5", "#eee0ff"], ["#1b1e22", "#3b4148", "#6e7782", "#c9d1d9"],
+].map(metal => ({ metal }));
+const cssCor = c => c.hex || `linear-gradient(135deg, ${c.metal[0]}, ${c.metal[2]} 30%, ${c.metal[3]} 45%, ${c.metal[1]} 65%, ${c.metal[0]})`;
+function estiloCor(ctx, c, tam) {
+  if (c.hex) return c.hex;
+  const [d, m, l, w] = c.metal, seq = [m, l, w, l, m, d], n = 18;
+  const gr = ctx.createLinearGradient(0, 0, tam, tam);
+  for (let i = 0; i <= n; i++) gr.addColorStop(i / n, seq[i % seq.length]);
+  return gr;
+}
+
+let ptObj = "livre", ptFerr = "pincel", ptTam = 1, ptCor = CORES_SOLIDAS[0];
+const PT_TAMANHOS = [0.015, 0.035, 0.07];
+function telaPintar() {
+  geracao++;
+  const S = Math.round(Math.max(240, Math.min(window.innerWidth - 24, window.innerHeight - 340, 560)));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const des = DESENHOS.find(d => d.id === ptObj);
+  conteudo.innerHTML = `<div class="chips" id="pObj"></div>
+    <div class="tela" style="width:${S}px;height:${S}px"><canvas id="pFundo"></canvas><canvas id="pPinc"></canvas><canvas id="pLinhas"></canvas></div>
+    <div class="ferramentas" id="pFerr"></div><div class="paleta" id="pSol"></div><div class="paleta" id="pMet"></div>`;
+  chips($("#pObj"), [["livre", "✨ " + t("livre")], ...DESENHOS.map(d => [d.id, d.emoji])], ptObj, v => {
+    ptObj = v;
+    ptFerr = v === "livre" ? "pincel" : "balde";
+    telaPintar();
+    const d = DESENHOS.find(x => x.id === v);
+    dizer([{ texto: d ? (idioma === "en" ? d.en : d.pt) : t("livre") }]);
+  });
+
+  const prep = id => {
+    const c = $("#" + id);
+    c.width = c.height = Math.round(S * dpr);
+    c.style.width = c.style.height = S + "px";
+    return c.getContext("2d");
+  };
+  const cf = prep("pFundo"), cp = prep("pPinc"), cl = prep("pLinhas");
+  $("#pLinhas").style.pointerEvents = "none";
+  const e100 = S * dpr / 100;
+  const regioes = [{ d: "M0 0H100V100H0Z", fundo: true }, ...(des ? des.regioes.map(d => ({ d })) : [])]
+    .map(r => ({ ...r, p: new Path2D(r.d), cor: null }));
+
+  const desenharFundo = () => {
+    cf.setTransform(e100, 0, 0, e100, 0, 0);
+    regioes.forEach(r => { cf.fillStyle = r.cor ? estiloCor(cf, r.cor, 100) : "#fff"; cf.fill(r.p); });
+  };
+  cl.setTransform(e100, 0, 0, e100, 0, 0);
+  cl.lineWidth = 1.3; cl.lineJoin = cl.lineCap = "round"; cl.strokeStyle = "#2b2b2b";
+  regioes.forEach(r => { if (!r.fundo) cl.stroke(r.p); });
+  if (des && des.linhas) cl.stroke(new Path2D(des.linhas));
+  desenharFundo();
+  cp.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cp.lineCap = cp.lineJoin = "round";
+
+  // Pintura com o dedo / balde
+  const cv = $("#pPinc"), teste = document.createElement("canvas").getContext("2d");
+  const ponto = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * S / r.width, (e.clientY - r.top) * S / r.height]; };
+  let ultimo = null;
+  cv.onpointerdown = e => {
+    const [x, y] = ponto(e);
+    if (ptFerr === "balde") {
+      const r = [...regioes].reverse().find(r => teste.isPointInPath(r.p, x * 100 / S, y * 100 / S));
+      if (r) { r.cor = ptCor; desenharFundo(); }
+      return;
+    }
+    cv.setPointerCapture(e.pointerId);
+    const borracha = ptFerr === "borracha";
+    cp.globalCompositeOperation = borracha ? "destination-out" : "source-over";
+    cp.strokeStyle = estiloCor(cp, ptCor, S);
+    cp.lineWidth = PT_TAMANHOS[ptTam] * S * (borracha ? 1.8 : 1);
+    ultimo = [x, y];
+    cp.beginPath(); cp.moveTo(x, y); cp.lineTo(x + 0.1, y); cp.stroke();
+  };
+  cv.onpointermove = e => {
+    if (!ultimo) return;
+    const [x, y] = ponto(e);
+    cp.beginPath(); cp.moveTo(ultimo[0], ultimo[1]); cp.lineTo(x, y); cp.stroke();
+    ultimo = [x, y];
+  };
+  cv.onpointerup = cv.onpointercancel = () => { ultimo = null; };
+
+  const apagarTudo = () => {
+    abrirModal(`<div class="de">🗑️</div><p class="dica">${t("apagarPergunta")}</p>
+      <button class="btn vermelho grandeBtn" id="aSim">✅</button><button class="btn grandeBtn" id="aNao">❌</button>`);
+    $("#aSim").onclick = () => {
+      fecharModal();
+      cp.save(); cp.setTransform(1, 0, 0, 1, 0, 0); cp.clearRect(0, 0, cv.width, cv.height); cp.restore();
+      regioes.forEach(r => { r.cor = null; });
+      desenharFundo();
+    };
+    $("#aNao").onclick = fecharModal;
+  };
+
+  const ferramentas = () => {
+    const f = $("#pFerr");
+    f.innerHTML = "";
+    const add = (html, ativo, fn, extra = "") => {
+      const b = document.createElement("button");
+      b.className = "ferr" + extra + (ativo ? " ativo" : "");
+      b.innerHTML = html;
+      b.onclick = fn;
+      f.appendChild(b);
+    };
+    PT_TAMANHOS.forEach((_, i) => add(`<span class="ponto" style="width:${8 + i * 9}px;height:${8 + i * 9}px;background:${cssCor(ptCor)}"></span>`,
+      ptFerr === "pincel" && ptTam === i, () => { ptFerr = "pincel"; ptTam = i; ferramentas(); }));
+    add("🪣", ptFerr === "balde", () => { ptFerr = "balde"; ferramentas(); });
+    add("🧽", ptFerr === "borracha", () => { ptFerr = "borracha"; ferramentas(); });
+    add(t("apagarTudo"), false, apagarTudo, " apagar");
+  };
+  const paletas = () => {
+    [["#pSol", CORES_SOLIDAS, "🎨"], ["#pMet", CORES_METAL, "✨"]].forEach(([sel, lista, rot]) => {
+      const el = $(sel);
+      el.innerHTML = `<span class="rot">${rot}</span>`;
+      lista.forEach(c => {
+        const b = document.createElement("button");
+        b.className = "amostraCor" + (c === ptCor ? " ativo" : "");
+        b.style.background = cssCor(c);
+        b.onclick = () => { ptCor = c; if (ptFerr === "borracha") ptFerr = "pincel"; paletas(); ferramentas(); };
+        el.appendChild(b);
+      });
+    });
+  };
+  ferramentas();
+  paletas();
+}
+
+// ---------- Corrida ----------
+let crVeiculo = "carro";
+function caminhoArred(ctx, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function telaCorrida() {
+  const g = ++geracao;
+  const W = Math.round(Math.min(window.innerWidth - 20, 520));
+  const H = Math.round(Math.max(300, Math.min(window.innerHeight - 300, W * 1.6)));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  conteudo.innerHTML = `<div class="chips" id="cVeic"></div>
+    <canvas class="pista" id="cPista" style="width:${W}px;height:${H}px"></canvas>
+    <div class="controles">
+      <div class="grupo"><button class="ctl" id="cEsq">⬅️</button><button class="ctl" id="cDir">➡️</button></div>
+      <div class="grupo"><button class="ctl turbo" id="cTurbo">🔥<small>${t("turbo")}</small></button>
+        <button class="ctl acel" id="cAcel">⬆️<small>${t("acelerar")}</small></button></div>
+    </div>`;
+  chips($("#cVeic"), [["carro", "🚗 " + t("carro")], ["moto", "🏍️ " + t("moto")], ["denovo", t("outra")]], crVeiculo,
+    v => { if (v !== "denovo") crVeiculo = v; telaCorrida(); });
+
+  const cv = $("#cPista"), ctx = cv.getContext("2d");
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const FAIXAS = 3, margem = W * 0.13, larg = W - 2 * margem, lf = larg / FAIXAS;
+  const k = H / 9; // pixels por unidade de pista
+  const xFaixa = f => margem + lf * (f + 0.5);
+  const CHEGADA = 320, YJ = H * 0.74, VMIN = 3.5, VMAX = 8.5, VTURBO = 13;
+  const eu = { p: 0, f: 1, x: xFaixa(1), v: 0, tipo: crVeiculo, cor: "#4f7cff", eu: true, giro: 0 };
+  const CORES_RIVAIS = ["#e03131", "#f59f00", "#2f9e44", "#cc5de8", "#f06595"];
+  const rivais = [[0, 1.8], [2, 1.8], [1, 3.6], [0, 5.4], [2, 5.4]].map(([f, p], i) => ({
+    p, f, x: xFaixa(f), v: 0, vBase: 5.2 + i * 0.5 + Math.random() * 0.6,
+    tipo: i % 2 ? "moto" : "carro", cor: CORES_RIVAIS[i], troca: 2 + Math.random() * 3, giro: 0,
+  }));
+  const todos = [eu, ...rivais];
+  const raios = [];
+  for (let p = 25; p < CHEGADA - 10; p += 35 + Math.random() * 15) raios.push({ p, f: Math.floor(Math.random() * FAIXAS), pego: false });
+  const efeitos = [];
+  let estado = "contagem", tCont = 3.5, numFalado = 0, acelerando = false, turboT = 0, cargas = 2, bateuT = 0, lugarFinal = 0;
+  const Y = p => YJ - (p - eu.p) * k;
+
+  const numeroFala = n => NUMEROS[idioma][n];
+  const mudar = d => { if (estado === "correndo") eu.f = Math.max(0, Math.min(FAIXAS - 1, eu.f + d)); };
+  const turbo = () => {
+    if (estado !== "correndo" || cargas <= 0 || turboT > 0) return;
+    cargas--; turboT = 2.5;
+  };
+
+  function terminar() {
+    estado = "fim";
+    lugarFinal = 1 + rivais.filter(r => r.p >= CHEGADA).length;
+    const ord = (idioma === "en" ? ["first", "second", "third", "fourth", "fifth", "sixth"] : ["primeiro", "segundo", "terceiro", "quarto", "quinto", "sexto"])[lugarFinal - 1];
+    const ganhou = lugarFinal === 1;
+    if (lugarFinal <= 3) confete();
+    dizer([{ texto: idioma === "en" ? `You finished ${ord}!${ganhou ? " You won!" : ""}` : `Você chegou em ${ord} lugar!${ganhou ? " Você ganhou!" : ""}` }]);
+  }
+
+  function atualizar(dt) {
+    if (estado === "contagem") {
+      tCont -= dt;
+      const n = Math.ceil(tCont);
+      if (n !== numFalado && n >= 1 && n <= 3) { numFalado = n; dizer([{ texto: numeroFala(n) }]); }
+      if (tCont <= 0) { estado = "correndo"; dizer([{ texto: idioma === "en" ? "Go!" : "Já!" }]); }
+      return;
+    }
+    if (estado === "fim") { eu.v = Math.max(0, eu.v - 6 * dt); eu.p += eu.v * dt; }
+    else {
+      turboT = Math.max(0, turboT - dt);
+      bateuT = Math.max(0, bateuT - dt);
+      const alvo = turboT > 0 ? VTURBO : acelerando ? VMAX : VMIN;
+      const taxa = alvo > eu.v ? (turboT > 0 ? 12 : 4) : 3;
+      eu.v += Math.sign(alvo - eu.v) * Math.min(Math.abs(alvo - eu.v), taxa * dt);
+      eu.p += eu.v * dt;
+    }
+    eu.x += (xFaixa(eu.f) - eu.x) * Math.min(1, dt * 10);
+
+    rivais.forEach(r => {
+      r.giro = Math.max(0, r.giro - dt);
+      r.troca -= dt;
+      const ocupada = f => todos.some(o => o !== r && o.f === f && Math.abs(o.p - r.p) < 2.2);
+      const frente = todos.filter(o => o !== r && Math.abs(o.x - r.x) < lf * 0.7 && o.p > r.p && o.p - r.p < 2.8);
+      const opcoes = [r.f - 1, r.f + 1].filter(f => f >= 0 && f < FAIXAS && !ocupada(f));
+      let alvo = r.giro > 0 ? 1.5 : r.vBase;
+      // quem ficou muito para trás corre mais para alcançar
+      if (!r.giro && estado === "correndo" && eu.p - r.p > 2.5) alvo = Math.max(alvo, Math.min(VTURBO, eu.v + 1.5));
+      if (frente.length) {
+        const lento = Math.min(...frente.map(o => o.v));
+        if (lento < alvo && opcoes.length && r.troca <= 0) { r.f = sortear(opcoes); r.troca = 1.2; }
+        else alvo = Math.min(alvo, lento);
+      } else if (r.troca <= 0) {
+        if (opcoes.length && Math.random() < 0.4) r.f = sortear(opcoes);
+        r.troca = 2 + Math.random() * 3;
+      }
+      r.v += (alvo - r.v) * Math.min(1, dt * 2);
+      r.p += r.v * dt;
+      r.x += (xFaixa(r.f) - r.x) * Math.min(1, dt * 4);
+
+      // Batida com o jogador
+      if (estado === "correndo" && bateuT <= 0 && Math.abs(r.x - eu.x) < lf * 0.6 && Math.abs(r.p - eu.p) < 1.5) {
+        bateuT = 1;
+        efeitos.push({ x: (r.x + eu.x) / 2, p: (r.p + eu.p) / 2, t: 0.7, e: "💥" });
+        if (turboT > 0) { r.giro = 1.2; r.v = 1; }
+        else if (r.p > eu.p) { eu.v = r.v * 0.4; eu.p = r.p - 1.6; }
+        else { r.v = eu.v * 0.5; r.p = eu.p - 1.6; }
+      }
+    });
+
+    if (estado === "correndo") {
+      raios.forEach(r => {
+        if (!r.pego && Math.abs(xFaixa(r.f) - eu.x) < lf * 0.6 && Math.abs(r.p - eu.p) < 1.2) {
+          r.pego = true;
+          cargas = Math.min(3, cargas + 1);
+          efeitos.push({ x: xFaixa(r.f), p: r.p, t: 0.7, e: "⚡" });
+        }
+      });
+      if (eu.p >= CHEGADA) terminar();
+    }
+    efeitos.forEach(e => { e.t -= dt; });
+    for (let i = efeitos.length - 1; i >= 0; i--) if (efeitos[i].t <= 0) efeitos.splice(i, 1);
+  }
+
+  function carro(c) {
+    const w = lf * 0.5, h = w * 1.85;
+    ctx.fillStyle = "#222";
+    [[-1, -0.32], [1, -0.32], [-1, 0.3], [1, 0.3]].forEach(([sx, sy]) => {
+      caminhoArred(ctx, sx * w / 2 - w * 0.12, sy * h - h * 0.1, w * 0.24, h * 0.2, 3); ctx.fill();
+    });
+    ctx.fillStyle = c; caminhoArred(ctx, -w / 2, -h / 2, w, h, w * 0.3); ctx.fill();
+    ctx.fillStyle = "#ffffff66"; ctx.fillRect(-w * 0.08, -h / 2 + 2, w * 0.16, h - 4);
+    ctx.fillStyle = "#bfe3ff"; caminhoArred(ctx, -w * 0.38, -h * 0.22, w * 0.76, h * 0.18, 4); ctx.fill();
+    ctx.fillStyle = "#9cc9ee"; caminhoArred(ctx, -w * 0.36, h * 0.24, w * 0.72, h * 0.12, 4); ctx.fill();
+    ctx.fillStyle = "#fff7a8";
+    [-1, 1].forEach(sx => { ctx.beginPath(); ctx.arc(sx * w * 0.3, -h * 0.44, w * 0.08, 0, 7); ctx.fill(); });
+  }
+  function moto(c) {
+    const w = lf * 0.2, h = lf * 0.9;
+    ctx.fillStyle = "#222";
+    caminhoArred(ctx, -w * 0.35, -h / 2, w * 0.7, h * 0.28, 4); ctx.fill();
+    caminhoArred(ctx, -w * 0.35, h * 0.22, w * 0.7, h * 0.28, 4); ctx.fill();
+    ctx.fillStyle = c; caminhoArred(ctx, -w / 2, -h * 0.3, w, h * 0.6, w * 0.4); ctx.fill();
+    ctx.fillStyle = "#333"; ctx.fillRect(-w * 1.2, -h * 0.27, w * 2.4, h * 0.05);
+    ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, h * 0.04, w * 1.05, h * 0.1, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(0, -h * 0.04, w * 0.62, 0, 7); ctx.fill();
+    ctx.fillStyle = "#333"; ctx.beginPath(); ctx.arc(0, -h * 0.04, w * 0.62, Math.PI * 1.15, Math.PI * 1.85); ctx.fill();
+  }
+  function veiculo(o) {
+    const y = Y(o.p);
+    if (y < -80 || y > H + 80) return;
+    ctx.save();
+    ctx.translate(o.x, y);
+    if (o.eu && turboT > 0) {
+      const tam = lf * (0.25 + Math.random() * 0.15), base = o.tipo === "carro" ? lf * 0.46 : lf * 0.45;
+      ctx.fillStyle = "#ff922b"; ctx.beginPath(); ctx.moveTo(-lf * 0.12, base); ctx.lineTo(lf * 0.12, base); ctx.lineTo(0, base + tam); ctx.fill();
+      ctx.fillStyle = "#ffd43b"; ctx.beginPath(); ctx.moveTo(-lf * 0.06, base); ctx.lineTo(lf * 0.06, base); ctx.lineTo(0, base + tam * 0.6); ctx.fill();
+    }
+    let ang = (xFaixa(o.f) - o.x) / lf * 0.35;
+    if (o.giro > 0) ang += o.giro * 6;
+    if (o.eu && bateuT > 0.5) ang += Math.sin(bateuT * 40) * 0.15;
+    ctx.rotate(ang);
+    (o.tipo === "carro" ? carro : moto)(o.cor);
+    ctx.restore();
+    if (o.eu) {
+      ctx.fillStyle = "#fff";
+      const topo = y - lf * 0.62;
+      ctx.beginPath(); ctx.moveTo(o.x - 8, topo - 12); ctx.lineTo(o.x + 8, topo - 12); ctx.lineTo(o.x, topo); ctx.fill();
+    }
+  }
+  function linhaXadrez(p) {
+    const y = Y(p), q = lf / 6;
+    if (y < -q * 2 || y > H + q * 2) return;
+    for (let i = 0; i * q < larg; i++) for (let j = 0; j < 2; j++) {
+      ctx.fillStyle = (i + j) % 2 ? "#111" : "#fff";
+      ctx.fillRect(margem + i * q, y - q * (j + 1), q + 0.5, q + 0.5);
+    }
+  }
+
+  function desenhar() {
+    ctx.fillStyle = "#7bc96f"; ctx.fillRect(0, 0, W, H);
+    const pBase = eu.p - (H - YJ) / k - 2, pTopo = eu.p + YJ / k + 2;
+    for (let n = Math.floor(pBase); n <= Math.ceil(pTopo); n++) {
+      const y = Y(n);
+      if (n % 2 === 0) { ctx.fillStyle = "#6dbb61"; ctx.fillRect(0, y - k, margem, k); ctx.fillRect(W - margem, y - k, margem, k); }
+      if (n % 4 === 0) {
+        ctx.font = `${Math.round(margem * 0.7)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(n % 8 === 0 ? "🌳" : "🌲", n % 8 === 0 ? margem * 0.45 : W - margem * 0.45, y);
+      }
+    }
+    ctx.fillStyle = "#5c636a"; ctx.fillRect(margem, 0, larg, H);
+    const zw = margem * 0.16;
+    for (let n = Math.floor(pBase); n <= Math.ceil(pTopo); n++) {
+      const y = Y(n);
+      ctx.fillStyle = n % 2 ? "#fff" : "#e03131";
+      ctx.fillRect(margem - zw, y - k, zw, k + 0.5); ctx.fillRect(margem + larg, y - k, zw, k + 0.5);
+      ctx.fillStyle = "#ffffffcc";
+      for (let i = 1; i < FAIXAS; i++) ctx.fillRect(margem + lf * i - 2, y - k * 0.55, 4, k * 0.5);
+    }
+    linhaXadrez(0);
+    linhaXadrez(CHEGADA);
+    ctx.font = `${Math.round(lf * 0.42)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    raios.forEach(r => { if (!r.pego) { const y = Y(r.p); if (y > -40 && y < H + 40) ctx.fillText("⚡", xFaixa(r.f), y); } });
+    rivais.forEach(veiculo);
+    veiculo(eu);
+    efeitos.forEach(e => { ctx.globalAlpha = Math.min(1, e.t / 0.4); ctx.font = `${Math.round(lf * 0.55)}px sans-serif`; ctx.fillText(e.e, e.x, Y(e.p)); });
+    ctx.globalAlpha = 1;
+
+    // Placar
+    ctx.fillStyle = "#0006"; caminhoArred(ctx, 10, 10, W - 20, 10, 5); ctx.fill();
+    ctx.fillStyle = "#ffd23f"; caminhoArred(ctx, 10, 10, Math.max(10, (W - 20) * Math.min(1, eu.p / CHEGADA)), 10, 5); ctx.fill();
+    rivais.forEach(r => {
+      ctx.fillStyle = r.cor; ctx.beginPath();
+      ctx.arc(10 + (W - 20) * Math.max(0, Math.min(1, r.p / CHEGADA)), 15, 5, 0, 7); ctx.fill();
+    });
+    const lugar = estado === "fim" ? lugarFinal : 1 + rivais.filter(r => r.p > eu.p).length;
+    ctx.font = `bold ${Math.round(Math.max(22, W * 0.07))}px sans-serif`; ctx.textBaseline = "top";
+    ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.strokeStyle = "#0008"; ctx.lineWidth = 4;
+    ctx.strokeText(`${lugar}º`, 14, 28); ctx.fillText(`${lugar}º`, 14, 28);
+    ctx.textAlign = "right"; ctx.font = `${Math.round(Math.max(20, W * 0.06))}px sans-serif`;
+    ctx.fillText(cargas ? "⚡".repeat(cargas) : "·", W - 14, 30);
+
+    // Contagem e chegada
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (estado === "contagem" || (estado === "correndo" && tCont > -0.8)) {
+      const txt = estado === "contagem" ? String(Math.min(3, Math.max(1, Math.ceil(tCont)))) : (idioma === "en" ? "GO!" : "JÁ!");
+      ctx.font = `bold ${Math.round(W * 0.3)}px sans-serif`;
+      ctx.lineWidth = 10; ctx.strokeStyle = "#0007"; ctx.fillStyle = estado === "contagem" ? "#ffd23f" : "#51cf66";
+      ctx.strokeText(txt, W / 2, H * 0.4); ctx.fillText(txt, W / 2, H * 0.4);
+    }
+    if (estado === "fim") {
+      ctx.fillStyle = "#0008"; caminhoArred(ctx, W * 0.1, H * 0.25, W * 0.8, H * 0.3, 24); ctx.fill();
+      ctx.font = `${Math.round(W * 0.16)}px sans-serif`;
+      ctx.fillText(["🏆", "🥈", "🥉"][lugarFinal - 1] || "🏁", W / 2, H * 0.34);
+      ctx.font = `bold ${Math.round(W * 0.1)}px sans-serif`; ctx.fillStyle = "#fff";
+      ctx.fillText(`${lugarFinal}º ${idioma === "en" ? "place" : "lugar"}!`, W / 2, H * 0.47);
+    }
+  }
+
+  // Controles
+  const segurar = (el, on, off) => {
+    el.onpointerdown = e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} el.classList.add("ativo"); on(); };
+    el.onpointerup = el.onpointercancel = el.onlostpointercapture = () => { el.classList.remove("ativo"); if (off) off(); };
+    el.oncontextmenu = e => e.preventDefault();
+  };
+  segurar($("#cAcel"), () => { acelerando = true; }, () => { acelerando = false; });
+  segurar($("#cEsq"), () => mudar(-1));
+  segurar($("#cDir"), () => mudar(1));
+  segurar($("#cTurbo"), turbo);
+  cv.onpointerdown = e => { const r = cv.getBoundingClientRect(); mudar(e.clientX - r.left < r.width / 2 ? -1 : 1); };
+  const teclas = e => {
+    if (g !== geracao) { window.removeEventListener("keydown", teclas); window.removeEventListener("keyup", teclas); return; }
+    const baixo = e.type === "keydown";
+    if (e.key === "ArrowUp") { acelerando = baixo; e.preventDefault(); }
+    else if (baixo && e.key === "ArrowLeft") { mudar(-1); e.preventDefault(); }
+    else if (baixo && e.key === "ArrowRight") { mudar(1); e.preventDefault(); }
+    else if (baixo && e.key === " ") { turbo(); e.preventDefault(); }
+  };
+  window.addEventListener("keydown", teclas);
+  window.addEventListener("keyup", teclas);
+
+  const btnTurbo = $("#cTurbo");
+  let antes = performance.now();
+  const passo = agora => {
+    if (g !== geracao) return;
+    const dt = Math.min(0.05, (agora - antes) / 1000);
+    antes = agora;
+    atualizar(dt);
+    if (estado === "correndo" && tCont > -0.8) tCont -= dt;
+    desenhar();
+    btnTurbo.classList.toggle("vazio", cargas === 0);
+    requestAnimationFrame(passo);
+  };
+  requestAnimationFrame(passo);
 }
 
 /* =========================================================
