@@ -879,10 +879,24 @@ let actx = null;
 function audio() {
   try {
     if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; actx = new AC(); }
-    if (actx.state === "suspended") actx.resume();
+    if (actx.state !== "running") actx.resume().catch(() => {});
   } catch (_) { return null; }
   return actx;
 }
+// Celulares só liberam o som ao TERMINAR um toque (touchend/pointerup/click), não ao começar.
+function destravarAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (_) {} // iPhone: toca mesmo no modo silencioso
+  const ac = audio();
+  if (!ac || ac.destravado) return;
+  try {
+    const s = ac.createBufferSource();
+    s.buffer = ac.createBuffer(1, 1, 22050);
+    s.connect(ac.destination);
+    s.start(0);
+    if (ac.state === "running") ac.destravado = true;
+  } catch (_) {}
+}
+["touchend", "pointerup", "click", "keydown"].forEach(ev => document.addEventListener(ev, destravarAudio, { capture: true, passive: true }));
 function bip(freq, dur, tipo = "square", vol = 0.12, quando = 0) {
   const ac = audio();
   if (!ac || !somLigado) return;

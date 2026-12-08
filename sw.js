@@ -1,7 +1,7 @@
 // Guarda o jogo no celular para funcionar sem internet.
 // Com internet, sempre busca a versão mais nova; sem internet, usa a cópia guardada.
 // Ao mudar algum arquivo do jogo, aumente o número da versão abaixo.
-const CACHE = "aprender-v5";
+const CACHE = "aprender-v6";
 const ARQUIVOS = ["./", "index.html", "estilo.css", "jogo.js", "manifest.json", "icone.svg", "icone-192.png", "icone-512.png"];
 
 self.addEventListener("install", e => {
