@@ -873,8 +873,170 @@ function telaPintar() {
   paletas();
 }
 
-// ---------- Corrida ----------
-let crVeiculo = "carro";
+// ---------- Sons (gerados pelo navegador, sem arquivos) ----------
+let somLigado = localStorage.getItem("som") !== "0";
+let actx = null;
+function audio() {
+  try {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; actx = new AC(); }
+    if (actx.state === "suspended") actx.resume();
+  } catch (_) { return null; }
+  return actx;
+}
+function bip(freq, dur, tipo = "square", vol = 0.12, quando = 0) {
+  const ac = audio();
+  if (!ac || !somLigado) return;
+  const t0 = ac.currentTime + quando, o = ac.createOscillator(), gn = ac.createGain();
+  o.type = tipo; o.frequency.value = freq;
+  gn.gain.setValueAtTime(vol, t0); gn.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  o.connect(gn); gn.connect(ac.destination);
+  o.start(t0); o.stop(t0 + dur + 0.05);
+}
+let bufRuido = null;
+function ruidoBuffer(ac) {
+  if (!bufRuido) {
+    const n = ac.sampleRate * 2;
+    bufRuido = ac.createBuffer(1, n, ac.sampleRate);
+    const d = bufRuido.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return bufRuido;
+}
+function ruido(dur, vol = 0.3, freq = 1200, tipo = "lowpass", quando = 0) {
+  const ac = audio();
+  if (!ac || !somLigado) return;
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), gn = ac.createGain(), t0 = ac.currentTime + quando;
+  src.buffer = ruidoBuffer(ac);
+  f.type = tipo; f.frequency.value = freq;
+  gn.gain.setValueAtTime(vol, t0); gn.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  src.connect(f); f.connect(gn); gn.connect(ac.destination);
+  src.start(t0); src.stop(t0 + dur + 0.05);
+}
+const SOM = {
+  contagem: () => bip(440, 0.3, "square", 0.12),
+  largada: () => bip(880, 0.7, "square", 0.14),
+  batida: () => { ruido(0.45, 0.5, 700); bip(70, 0.35, "sawtooth", 0.2); },
+  turbo: () => {
+    ruido(1.2, 0.25, 2500, "bandpass");
+    const ac = audio();
+    if (!ac || !somLigado) return;
+    const o = ac.createOscillator(), gn = ac.createGain(), t0 = ac.currentTime;
+    o.type = "sawtooth"; o.frequency.setValueAtTime(200, t0); o.frequency.exponentialRampToValueAtTime(900, t0 + 0.6);
+    gn.gain.setValueAtTime(0.08, t0); gn.gain.exponentialRampToValueAtTime(0.001, t0 + 0.8);
+    o.connect(gn); gn.connect(ac.destination); o.start(t0); o.stop(t0 + 0.85);
+  },
+  raio: () => { bip(880, 0.1, "triangle", 0.15); bip(1320, 0.18, "triangle", 0.15, 0.08); },
+  volta: () => { bip(660, 0.12, "triangle", 0.15); bip(990, 0.2, "triangle", 0.15, 0.1); },
+  ultima: () => [0, 0.35, 0.7].forEach(q => bip(1200, 0.3, "sine", 0.18, q)),
+  chegada: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => bip(f, i > 3 ? 0.5 : 0.18, "square", 0.1, i * 0.16)),
+};
+// Ronco do motor com troca de marchas + pneu cantando nas curvas
+function criarMotor(tipo, volMax) {
+  const ac = audio();
+  if (!ac) return { atualizar() {}, parar() {} };
+  const saida = ac.createGain(), mod = ac.createGain(), filtro = ac.createBiquadFilter();
+  saida.gain.value = 0; saida.connect(ac.destination);
+  mod.connect(saida);
+  filtro.type = "lowpass"; filtro.Q.value = 3; filtro.connect(mod);
+  const o1 = ac.createOscillator(), o2 = ac.createOscillator(), lfo = ac.createOscillator(), lfoG = ac.createGain();
+  o1.type = "sawtooth"; o2.type = tipo === "moto" ? "square" : "sawtooth";
+  o1.connect(filtro); o2.connect(filtro);
+  lfoG.gain.value = 0.35; lfo.connect(lfoG); lfoG.connect(mod.gain);
+  const pneu = ac.createBufferSource(), pf = ac.createBiquadFilter(), pg = ac.createGain();
+  pneu.buffer = ruidoBuffer(ac); pneu.loop = true;
+  pf.type = "bandpass"; pf.frequency.value = 2800; pf.Q.value = 6;
+  pg.gain.value = 0; pneu.connect(pf); pf.connect(pg); pg.connect(ac.destination);
+  [o1, o2, lfo, pneu].forEach(o => o.start());
+  const MARCHAS = [0, 3, 6, 9.5, 14];
+  return {
+    atualizar(v, vol, cantar = 0) {
+      const t = ac.currentTime, mudo = !somLigado || document.hidden;
+      let m = 0;
+      while (m < MARCHAS.length - 2 && v > MARCHAS[m + 1]) m++;
+      const frac = Math.min(1, (v - MARCHAS[m]) / (MARCHAS[m + 1] - MARCHAS[m]));
+      const f = (tipo === "moto" ? 85 : 55) + frac * (tipo === "moto" ? 150 : 95) + m * 12;
+      o1.frequency.setTargetAtTime(f, t, 0.04);
+      o2.frequency.setTargetAtTime(f * 1.5, t, 0.04);
+      lfo.frequency.setTargetAtTime(f / 4, t, 0.04);
+      filtro.frequency.setTargetAtTime(400 + frac * 900 + m * 150, t, 0.05);
+      saida.gain.setTargetAtTime(mudo ? 0 : volMax * vol, t, 0.05);
+      pg.gain.setTargetAtTime(mudo ? 0 : cantar * 0.07, t, 0.05);
+    },
+    parar() {
+      saida.gain.setTargetAtTime(0, ac.currentTime, 0.03);
+      pg.gain.setTargetAtTime(0, ac.currentTime, 0.03);
+      setTimeout(() => { [o1, o2, lfo, pneu].forEach(o => { try { o.stop(); } catch (_) {} }); saida.disconnect(); pg.disconnect(); }, 300);
+    },
+  };
+}
+
+// ---------- Corrida em circuito fechado ----------
+const CR_U = 40; // pixels do mundo por unidade (= largura de uma faixa)
+const PISTAS = [
+  { id: "oval", icone: "⭕", pt: "Oval", en: "Oval", a: 900, b: 380, n: 3 },
+  { id: "curto", icone: "🥚", pt: "Oval curto", en: "Short oval", a: 520, b: 420, n: 2.4 },
+  { id: "trioval", icone: "🔺", pt: "Tri-oval", en: "Tri-oval", a: 950, b: 420, n: 3, bico: 130 },
+  { id: "retangulo", icone: "▭", pt: "Retângulo", en: "Rectangle", a: 950, b: 560, n: 4 },
+];
+function montarPista(def) {
+  if (def.pronta) return def.pronta;
+  const N = 6000, e = 2 / def.n, bruto = [];
+  for (let i = 0; i < N; i++) {
+    const t = i / N * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+    const x = def.a * Math.sign(c) * Math.abs(c) ** e;
+    let y = def.b * Math.sign(s) * Math.abs(s) ** e;
+    if (def.bico && y > 0) y += def.bico * (1 - (x / def.a) ** 2) ** 3;
+    bruto.push([x, y]);
+  }
+  // reamostra com pontos igualmente espaçados
+  const acum = [0];
+  for (let i = 1; i <= N; i++) acum.push(acum[i - 1] + Math.hypot(bruto[i % N][0] - bruto[i - 1][0], bruto[i % N][1] - bruto[i - 1][1]));
+  const T = acum[N], M = Math.round(T / 4), passo = T / M;
+  let X = [], Y = [];
+  for (let j = 0, i = 0; j < M; j++) {
+    const alvo = j * passo;
+    while (acum[i + 1] < alvo) i++;
+    const f = (alvo - acum[i]) / (acum[i + 1] - acum[i] || 1), A = bruto[i], B = bruto[(i + 1) % N];
+    X.push(A[0] + (B[0] - A[0]) * f); Y.push(A[1] + (B[1] - A[1]) * f);
+  }
+  const angulos = () => X.map((_, i) => Math.atan2(Y[(i + 1) % M] - Y[(i - 1 + M) % M], X[(i + 1) % M] - X[(i - 1 + M) % M]));
+  let A = angulos();
+  const cx = X.reduce((s, v) => s + v, 0) / M, cy = Y.reduce((s, v) => s + v, 0) / M;
+  // o lado de dentro fica à esquerda do piloto: na stock car só se vira à esquerda
+  if ((cx - X[0]) * Math.sin(A[0]) - (cy - Y[0]) * Math.cos(A[0]) < 0) { X.reverse(); Y.reverse(); A = angulos(); }
+  const K = A.map((_, i) => { const d = A[(i + 3) % M] - A[(i - 3 + M) % M]; return Math.atan2(Math.sin(d), Math.cos(d)) / (6 * passo); });
+  const caminho = d => {
+    const p = new Path2D();
+    for (let i = 0; i < M; i++) {
+      const x = X[i] + Math.sin(A[i]) * d, y = Y[i] - Math.cos(A[i]) * d;
+      i ? p.lineTo(x, y) : p.moveTo(x, y);
+    }
+    p.closePath();
+    return p;
+  };
+  const F = CR_U;
+  def.pronta = {
+    X, Y, A, K, M, passo, T, L: T / CR_U,
+    caixa: [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)],
+    c: {
+      centro: caminho(0), linhaA: caminho(0.5 * F), linhaB: caminho(-0.5 * F), dentro: caminho(1.5 * F), fora: caminho(-1.5 * F),
+      faixaInterna: caminho(1.5 * F + 13), muro: caminho(-1.5 * F - 8), publico: caminho(-1.5 * F - 60),
+    },
+  };
+  return def.pronta;
+}
+// posição no mundo: p = distância percorrida (unidades), l = faixa (0 = dentro, 2 = fora)
+function pontoPista(pista, p, l) {
+  const s = ((p * CR_U) % pista.T + pista.T) % pista.T, fi = s / pista.passo, i = Math.floor(fi) % pista.M, j = (i + 1) % pista.M, f = fi - Math.floor(fi);
+  let da = pista.A[j] - pista.A[i];
+  da = Math.atan2(Math.sin(da), Math.cos(da));
+  const a = pista.A[i] + da * f, d = (1 - l) * CR_U;
+  const x = pista.X[i] + (pista.X[j] - pista.X[i]) * f + Math.sin(a) * d;
+  const y = pista.Y[i] + (pista.Y[j] - pista.Y[i]) * f - Math.cos(a) * d;
+  return { x, y, a, k: pista.K[i] };
+}
+
+let crVeiculo = "carro", crPista = "oval", crVoltas = 3;
 function caminhoArred(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -884,64 +1046,76 @@ function caminhoArred(ctx, x, y, w, h, r) {
 function telaCorrida() {
   const g = ++geracao;
   const W = Math.round(Math.min(window.innerWidth - 20, 520));
-  const H = Math.round(Math.max(300, Math.min(window.innerHeight - 300, W * 1.6)));
+  const H = Math.round(Math.max(300, Math.min(window.innerHeight - 370, W * 1.5)));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  conteudo.innerHTML = `<div class="chips" id="cVeic"></div>
+  conteudo.innerHTML = `<div class="chips compacto" id="cL1"></div><div class="chips compacto" id="cL2"></div><div class="chips compacto" id="cL3"></div>
     <canvas class="pista" id="cPista" style="width:${W}px;height:${H}px"></canvas>
     <div class="controles">
       <div class="grupo"><button class="ctl" id="cEsq">⬅️</button><button class="ctl" id="cDir">➡️</button></div>
       <div class="grupo"><button class="ctl turbo" id="cTurbo">🔥<small>${t("turbo")}</small></button>
         <button class="ctl acel" id="cAcel">⬆️<small>${t("acelerar")}</small></button></div>
     </div>`;
-  chips($("#cVeic"), [["carro", "🚗 " + t("carro")], ["moto", "🏍️ " + t("moto")], ["denovo", t("outra")]], crVeiculo,
-    v => { if (v !== "denovo") crVeiculo = v; telaCorrida(); });
+  const en = idioma === "en";
+  const linha1 = () => chips($("#cL1"), [["carro", "🚗 " + t("carro")], ["moto", "🏍️ " + t("moto")], ["som", somLigado ? "🔊" : "🔇"], ["denovo", t("outra")]], crVeiculo, v => {
+    if (v === "som") { somLigado = !somLigado; localStorage.setItem("som", somLigado ? "1" : "0"); audio(); linha1(); return; }
+    if (v !== "denovo") crVeiculo = v;
+    telaCorrida();
+  });
+  linha1();
+  chips($("#cL2"), PISTAS.map(p => [p.id, `${p.icone} ${en ? p.en : p.pt}`]), crPista, v => { crPista = v; telaCorrida(); });
+  chips($("#cL3"), [3, 5, 10].map(n => [n, `🔄 ${n} ${en ? "laps" : "voltas"}`]), crVoltas, v => { crVoltas = v; telaCorrida(); });
 
   const cv = $("#cPista"), ctx = cv.getContext("2d");
   cv.width = W * dpr; cv.height = H * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const FAIXAS = 3, margem = W * 0.13, larg = W - 2 * margem, lf = larg / FAIXAS;
-  const k = H / 9; // pixels por unidade de pista
-  const xFaixa = f => margem + lf * (f + 0.5);
-  const CHEGADA = 320, YJ = H * 0.74, VMIN = 3.5, VMAX = 8.5, VTURBO = 13;
-  const eu = { p: 0, f: 1, x: xFaixa(1), v: 0, tipo: crVeiculo, cor: "#4f7cff", eu: true, giro: 0 };
-  const CORES_RIVAIS = ["#e03131", "#f59f00", "#2f9e44", "#cc5de8", "#f06595"];
-  const rivais = [[0, 1.8], [2, 1.8], [1, 3.6], [0, 5.4], [2, 5.4]].map(([f, p], i) => ({
-    p, f, x: xFaixa(f), v: 0, vBase: 5.2 + i * 0.5 + Math.random() * 0.6,
-    tipo: i % 2 ? "moto" : "carro", cor: CORES_RIVAIS[i], troca: 2 + Math.random() * 3, giro: 0,
+  const pista = montarPista(PISTAS.find(p => p.id === crPista));
+  const L = pista.L, VOLTAS = crVoltas, CHEGADA = L * VOLTAS;
+  const FAIXAS = 3, VMIN = 3.5, VMAX = 8.5, VTURBO = 13;
+  const z = (W * 0.5) / (3 * CR_U); // zoom: a pista ocupa metade da largura da tela
+  const dif = (a, b) => { const d = ((a - b) % L + L) % L; return d > L / 2 ? d - L : d; }; // distância mais curta ao longo da volta
+  const eu = { p: 0, f: 1, l: 1, v: 0, tipo: crVeiculo, cor: "#4f7cff", num: 1, eu: true, giro: 0 };
+  const CORES_R = ["#e03131", "#f59f00", "#2f9e44", "#cc5de8", "#f06595", "#15aabf", "#495057"];
+  const NUMS = [5, 12, 21, 33, 42, 56, 77];
+  const rivais = [[0, 2], [2, 2], [0, 4], [2, 4], [0, 6], [2, 6], [1, 8]].map(([f, p], i) => ({
+    p, f, l: f, v: 0, vBase: 5.6 + i * 0.35 + Math.random() * 0.5, tipo: crVeiculo, cor: CORES_R[i], num: NUMS[i],
+    troca: 2 + Math.random() * 3, giro: 0,
   }));
   const todos = [eu, ...rivais];
-  const raios = [];
-  for (let p = 25; p < CHEGADA - 10; p += 35 + Math.random() * 15) raios.push({ p, f: Math.floor(Math.random() * FAIXAS), pego: false });
+  const raios = [0.15, 0.4, 0.65, 0.9].map(fr => ({ s: fr * L, f: Math.floor(Math.random() * FAIXAS), pegoVolta: -1 }));
   const efeitos = [];
   let estado = "contagem", tCont = 3.5, numFalado = 0, acelerando = false, turboT = 0, cargas = 2, bateuT = 0, lugarFinal = 0;
-  const Y = p => YJ - (p - eu.p) * k;
+  let voltaAnunciada = 1, camA = pontoPista(pista, 0, 1).a;
+  const motor = criarMotor(crVeiculo, crVeiculo === "moto" ? 0.09 : 0.11), motorRival = criarMotor(crVeiculo, 0.06);
 
-  const numeroFala = n => NUMEROS[idioma][n];
-  const mudar = d => { if (estado === "correndo") eu.f = Math.max(0, Math.min(FAIXAS - 1, eu.f + d)); };
+  const mudar = d => { audio(); if (estado === "correndo") eu.f = Math.max(0, Math.min(FAIXAS - 1, eu.f + d)); };
   const turbo = () => {
+    audio();
     if (estado !== "correndo" || cargas <= 0 || turboT > 0) return;
     cargas--; turboT = 2.5;
+    SOM.turbo();
   };
+  const voltaAtual = () => Math.min(VOLTAS, Math.floor(eu.p / L) + 1);
 
   function terminar() {
     estado = "fim";
     lugarFinal = 1 + rivais.filter(r => r.p >= CHEGADA).length;
-    const ord = (idioma === "en" ? ["first", "second", "third", "fourth", "fifth", "sixth"] : ["primeiro", "segundo", "terceiro", "quarto", "quinto", "sexto"])[lugarFinal - 1];
+    const ord = (en ? ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"]
+      : ["primeiro", "segundo", "terceiro", "quarto", "quinto", "sexto", "sétimo", "oitavo"])[lugarFinal - 1];
     const ganhou = lugarFinal === 1;
+    SOM.chegada();
     if (lugarFinal <= 3) confete();
-    dizer([{ texto: idioma === "en" ? `You finished ${ord}!${ganhou ? " You won!" : ""}` : `Você chegou em ${ord} lugar!${ganhou ? " Você ganhou!" : ""}` }]);
+    setTimeout(() => { if (g === geracao) dizer([{ texto: en ? `You finished ${ord}!${ganhou ? " You won!" : ""}` : `Você chegou em ${ord} lugar!${ganhou ? " Você ganhou!" : ""}` }]); }, 1000);
   }
 
   function atualizar(dt) {
     if (estado === "contagem") {
       tCont -= dt;
       const n = Math.ceil(tCont);
-      if (n !== numFalado && n >= 1 && n <= 3) { numFalado = n; dizer([{ texto: numeroFala(n) }]); }
-      if (tCont <= 0) { estado = "correndo"; dizer([{ texto: idioma === "en" ? "Go!" : "Já!" }]); }
+      if (n !== numFalado && n >= 1 && n <= 3) { numFalado = n; SOM.contagem(); dizer([{ texto: NUMEROS[idioma][n] }]); }
+      if (tCont <= 0) { estado = "correndo"; SOM.largada(); dizer([{ texto: en ? "Go!" : "Já!" }]); }
       return;
     }
-    if (estado === "fim") { eu.v = Math.max(0, eu.v - 6 * dt); eu.p += eu.v * dt; }
+    if (estado === "fim") { eu.v = Math.max(VMIN * 0.6, eu.v - 3 * dt); eu.p += eu.v * dt; }
     else {
       turboT = Math.max(0, turboT - dt);
       bateuT = Math.max(0, bateuT - dt);
@@ -950,13 +1124,13 @@ function telaCorrida() {
       eu.v += Math.sign(alvo - eu.v) * Math.min(Math.abs(alvo - eu.v), taxa * dt);
       eu.p += eu.v * dt;
     }
-    eu.x += (xFaixa(eu.f) - eu.x) * Math.min(1, dt * 10);
+    eu.l += (eu.f - eu.l) * Math.min(1, dt * 8);
 
     rivais.forEach(r => {
       r.giro = Math.max(0, r.giro - dt);
       r.troca -= dt;
-      const ocupada = f => todos.some(o => o !== r && o.f === f && Math.abs(o.p - r.p) < 2.2);
-      const frente = todos.filter(o => o !== r && Math.abs(o.x - r.x) < lf * 0.7 && o.p > r.p && o.p - r.p < 2.8);
+      const ocupada = f => todos.some(o => o !== r && o.f === f && Math.abs(dif(o.p, r.p)) < 2.2);
+      const frente = todos.filter(o => o !== r && Math.abs(o.l - r.l) < 0.7 && dif(o.p, r.p) > 0 && dif(o.p, r.p) < 2.8);
       const opcoes = [r.f - 1, r.f + 1].filter(f => f >= 0 && f < FAIXAS && !ocupada(f));
       let alvo = r.giro > 0 ? 1.5 : r.vBase;
       // quem ficou muito para trás corre mais para alcançar
@@ -969,52 +1143,76 @@ function telaCorrida() {
         if (opcoes.length && Math.random() < 0.4) r.f = sortear(opcoes);
         r.troca = 2 + Math.random() * 3;
       }
+      if (estado === "contagem") alvo = 0;
       r.v += (alvo - r.v) * Math.min(1, dt * 2);
       r.p += r.v * dt;
-      r.x += (xFaixa(r.f) - r.x) * Math.min(1, dt * 4);
+      r.l += (r.f - r.l) * Math.min(1, dt * 4);
 
-      // Batida com o jogador
-      if (estado === "correndo" && bateuT <= 0 && Math.abs(r.x - eu.x) < lf * 0.6 && Math.abs(r.p - eu.p) < 1.5) {
+      const dp = dif(r.p, eu.p);
+      if (estado === "correndo" && bateuT <= 0 && Math.abs(r.l - eu.l) < 0.6 && Math.abs(dp) < 1.5) {
         bateuT = 1;
-        efeitos.push({ x: (r.x + eu.x) / 2, p: (r.p + eu.p) / 2, t: 0.7, e: "💥" });
+        const pr = pontoPista(pista, (r.p + eu.p) / 2, (r.l + eu.l) / 2);
+        efeitos.push({ x: pr.x, y: pr.y, t: 0.7, e: "💥" });
+        SOM.batida();
         if (turboT > 0) { r.giro = 1.2; r.v = 1; }
-        else if (r.p > eu.p) { eu.v = r.v * 0.4; eu.p = r.p - 1.6; }
-        else { r.v = eu.v * 0.5; r.p = eu.p - 1.6; }
+        else if (dp > 0) { eu.v = r.v * 0.4; eu.p -= 1.6 - dp; }
+        else { r.v = eu.v * 0.5; r.p -= 1.6 + dp; }
       }
     });
 
     if (estado === "correndo") {
+      const volta = Math.floor(eu.p / L), sNaVolta = eu.p - volta * L;
       raios.forEach(r => {
-        if (!r.pego && Math.abs(xFaixa(r.f) - eu.x) < lf * 0.6 && Math.abs(r.p - eu.p) < 1.2) {
-          r.pego = true;
+        if (r.pegoVolta !== volta && Math.abs(r.f - eu.l) < 0.6 && Math.abs(r.s - sNaVolta) < 1.2) {
+          r.pegoVolta = volta;
           cargas = Math.min(3, cargas + 1);
-          efeitos.push({ x: xFaixa(r.f), p: r.p, t: 0.7, e: "⚡" });
+          const pr = pontoPista(pista, eu.p, r.f);
+          efeitos.push({ x: pr.x, y: pr.y, t: 0.7, e: "⚡" });
+          SOM.raio();
         }
       });
+      const va = voltaAtual();
+      if (va > voltaAnunciada && eu.p < CHEGADA) {
+        voltaAnunciada = va;
+        if (va === VOLTAS) { SOM.ultima(); dizer([{ texto: en ? "Last lap!" : "Última volta!" }]); }
+        else { SOM.volta(); dizer([{ texto: en ? `Lap ${va}` : `Volta ${NUMEROS.pt[va] || va}` }]); }
+      }
       if (eu.p >= CHEGADA) terminar();
     }
     efeitos.forEach(e => { e.t -= dt; });
     for (let i = efeitos.length - 1; i >= 0; i--) if (efeitos[i].t <= 0) efeitos.splice(i, 1);
+
+    // Sons
+    const pe = pontoPista(pista, eu.p, eu.l);
+    const lateral = eu.v * eu.v * CR_U * Math.abs(pe.k);
+    motor.atualizar(eu.v, 0.55 + 0.45 * Math.min(1, eu.v / VTURBO), Math.max(0, Math.min(1, (lateral - 13) / 15)));
+    let perto = null, dPerto = 99;
+    rivais.forEach(r => { const d = Math.abs(dif(r.p, eu.p)); if (d < dPerto) { dPerto = d; perto = r; } });
+    motorRival.atualizar(perto ? perto.v : 0, Math.max(0, 1 - dPerto / 5));
   }
 
-  function carro(c) {
-    const w = lf * 0.5, h = w * 1.85;
+  const lf = CR_U;
+  function carro(c, num) {
+    const w = lf * 0.52, h = w * 1.9;
     ctx.fillStyle = "#222";
     [[-1, -0.32], [1, -0.32], [-1, 0.3], [1, 0.3]].forEach(([sx, sy]) => {
-      caminhoArred(ctx, sx * w / 2 - w * 0.12, sy * h - h * 0.1, w * 0.24, h * 0.2, 3); ctx.fill();
+      caminhoArred(ctx, sx * w / 2 - w * 0.12, sy * h - h * 0.1, w * 0.24, h * 0.2, 2); ctx.fill();
     });
     ctx.fillStyle = c; caminhoArred(ctx, -w / 2, -h / 2, w, h, w * 0.3); ctx.fill();
-    ctx.fillStyle = "#ffffff66"; ctx.fillRect(-w * 0.08, -h / 2 + 2, w * 0.16, h - 4);
-    ctx.fillStyle = "#bfe3ff"; caminhoArred(ctx, -w * 0.38, -h * 0.22, w * 0.76, h * 0.18, 4); ctx.fill();
-    ctx.fillStyle = "#9cc9ee"; caminhoArred(ctx, -w * 0.36, h * 0.24, w * 0.72, h * 0.12, 4); ctx.fill();
+    ctx.fillStyle = "#ffffff55"; ctx.fillRect(-w * 0.5, h * 0.05, w, h * 0.06);
+    ctx.fillStyle = "#bfe3ff"; caminhoArred(ctx, -w * 0.38, -h * 0.24, w * 0.76, h * 0.17, 3); ctx.fill();
+    ctx.fillStyle = "#9cc9ee"; caminhoArred(ctx, -w * 0.36, h * 0.27, w * 0.72, h * 0.11, 3); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(0, h * 0.09, w * 0.3, 0, 7); ctx.fill();
+    ctx.fillStyle = "#222"; ctx.font = `bold ${Math.round(w * 0.36)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(num, 0, h * 0.1);
     ctx.fillStyle = "#fff7a8";
     [-1, 1].forEach(sx => { ctx.beginPath(); ctx.arc(sx * w * 0.3, -h * 0.44, w * 0.08, 0, 7); ctx.fill(); });
   }
   function moto(c) {
-    const w = lf * 0.2, h = lf * 0.9;
+    const w = lf * 0.22, h = lf * 0.95;
     ctx.fillStyle = "#222";
-    caminhoArred(ctx, -w * 0.35, -h / 2, w * 0.7, h * 0.28, 4); ctx.fill();
-    caminhoArred(ctx, -w * 0.35, h * 0.22, w * 0.7, h * 0.28, 4); ctx.fill();
+    caminhoArred(ctx, -w * 0.35, -h / 2, w * 0.7, h * 0.28, 3); ctx.fill();
+    caminhoArred(ctx, -w * 0.35, h * 0.22, w * 0.7, h * 0.28, 3); ctx.fill();
     ctx.fillStyle = c; caminhoArred(ctx, -w / 2, -h * 0.3, w, h * 0.6, w * 0.4); ctx.fill();
     ctx.fillStyle = "#333"; ctx.fillRect(-w * 1.2, -h * 0.27, w * 2.4, h * 0.05);
     ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, h * 0.04, w * 1.05, h * 0.1, 0, 0, 7); ctx.fill();
@@ -1022,99 +1220,123 @@ function telaCorrida() {
     ctx.fillStyle = "#333"; ctx.beginPath(); ctx.arc(0, -h * 0.04, w * 0.62, Math.PI * 1.15, Math.PI * 1.85); ctx.fill();
   }
   function veiculo(o) {
-    const y = Y(o.p);
-    if (y < -80 || y > H + 80) return;
+    if (!o.eu && Math.abs(dif(o.p, eu.p)) > 16) return;
+    const pe = pontoPista(pista, o.p, o.l);
     ctx.save();
-    ctx.translate(o.x, y);
-    if (o.eu && turboT > 0) {
-      const tam = lf * (0.25 + Math.random() * 0.15), base = o.tipo === "carro" ? lf * 0.46 : lf * 0.45;
-      ctx.fillStyle = "#ff922b"; ctx.beginPath(); ctx.moveTo(-lf * 0.12, base); ctx.lineTo(lf * 0.12, base); ctx.lineTo(0, base + tam); ctx.fill();
-      ctx.fillStyle = "#ffd43b"; ctx.beginPath(); ctx.moveTo(-lf * 0.06, base); ctx.lineTo(lf * 0.06, base); ctx.lineTo(0, base + tam * 0.6); ctx.fill();
-    }
-    let ang = (xFaixa(o.f) - o.x) / lf * 0.35;
+    ctx.translate(pe.x, pe.y);
+    let ang = pe.a + Math.PI / 2 + (o.f - o.l) * 0.35;
     if (o.giro > 0) ang += o.giro * 6;
     if (o.eu && bateuT > 0.5) ang += Math.sin(bateuT * 40) * 0.15;
     ctx.rotate(ang);
-    (o.tipo === "carro" ? carro : moto)(o.cor);
-    ctx.restore();
+    if (o.eu && turboT > 0) {
+      const tam = lf * (0.3 + Math.random() * 0.2), base = lf * 0.48;
+      ctx.fillStyle = "#ff922b"; ctx.beginPath(); ctx.moveTo(-lf * 0.13, base); ctx.lineTo(lf * 0.13, base); ctx.lineTo(0, base + tam); ctx.fill();
+      ctx.fillStyle = "#ffd43b"; ctx.beginPath(); ctx.moveTo(-lf * 0.07, base); ctx.lineTo(lf * 0.07, base); ctx.lineTo(0, base + tam * 0.6); ctx.fill();
+    }
+    o.tipo === "carro" ? carro(o.cor, o.num) : moto(o.cor);
     if (o.eu) {
       ctx.fillStyle = "#fff";
-      const topo = y - lf * 0.62;
-      ctx.beginPath(); ctx.moveTo(o.x - 8, topo - 12); ctx.lineTo(o.x + 8, topo - 12); ctx.lineTo(o.x, topo); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-6, -lf * 0.72); ctx.lineTo(6, -lf * 0.72); ctx.lineTo(0, -lf * 0.58); ctx.fill();
     }
-  }
-  function linhaXadrez(p) {
-    const y = Y(p), q = lf / 6;
-    if (y < -q * 2 || y > H + q * 2) return;
-    for (let i = 0; i * q < larg; i++) for (let j = 0; j < 2; j++) {
-      ctx.fillStyle = (i + j) % 2 ? "#111" : "#fff";
-      ctx.fillRect(margem + i * q, y - q * (j + 1), q + 0.5, q + 0.5);
-    }
+    ctx.restore();
   }
 
   function desenhar() {
-    ctx.fillStyle = "#7bc96f"; ctx.fillRect(0, 0, W, H);
-    const pBase = eu.p - (H - YJ) / k - 2, pTopo = eu.p + YJ / k + 2;
-    for (let n = Math.floor(pBase); n <= Math.ceil(pTopo); n++) {
-      const y = Y(n);
-      if (n % 2 === 0) { ctx.fillStyle = "#6dbb61"; ctx.fillRect(0, y - k, margem, k); ctx.fillRect(W - margem, y - k, margem, k); }
-      if (n % 4 === 0) {
-        ctx.font = `${Math.round(margem * 0.7)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(n % 8 === 0 ? "🌳" : "🌲", n % 8 === 0 ? margem * 0.45 : W - margem * 0.45, y);
-      }
-    }
-    ctx.fillStyle = "#5c636a"; ctx.fillRect(margem, 0, larg, H);
-    const zw = margem * 0.16;
-    for (let n = Math.floor(pBase); n <= Math.ceil(pTopo); n++) {
-      const y = Y(n);
-      ctx.fillStyle = n % 2 ? "#fff" : "#e03131";
-      ctx.fillRect(margem - zw, y - k, zw, k + 0.5); ctx.fillRect(margem + larg, y - k, zw, k + 0.5);
-      ctx.fillStyle = "#ffffffcc";
-      for (let i = 1; i < FAIXAS; i++) ctx.fillRect(margem + lf * i - 2, y - k * 0.55, 4, k * 0.5);
-    }
-    linhaXadrez(0);
-    linhaXadrez(CHEGADA);
-    ctx.font = `${Math.round(lf * 0.42)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    raios.forEach(r => { if (!r.pego) { const y = Y(r.p); if (y > -40 && y < H + 40) ctx.fillText("⚡", xFaixa(r.f), y); } });
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#6fbf5f"; ctx.fillRect(0, 0, W, H);
+    const pe = pontoPista(pista, eu.p, eu.l), ax = W / 2, ay = H * 0.66, rot = -Math.PI / 2 - camA;
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    const tela = (wx, wy) => { const dx = (wx - pe.x) * z, dy = (wy - pe.y) * z; return [ax + dx * cs - dy * sn, ay + dx * sn + dy * cs]; };
+    ctx.translate(ax, ay); ctx.rotate(rot); ctx.scale(z, z); ctx.translate(-pe.x, -pe.y);
+    const c = pista.c;
+    ctx.lineJoin = "round";
+    // arquibancada com público colorido
+    ctx.lineWidth = 70; ctx.strokeStyle = "#868e96"; ctx.stroke(c.publico);
+    ["#ff6b6b", "#4dabf7", "#ffd43b", "#ffffff", "#69db7c"].forEach((cor, i) => {
+      ctx.setLineDash([7, 28]); ctx.lineDashOffset = i * 7; ctx.lineWidth = 56; ctx.strokeStyle = cor; ctx.stroke(c.publico);
+    });
+    ctx.setLineDash([]);
+    ctx.lineWidth = 12; ctx.strokeStyle = "#f1f3f5"; ctx.stroke(c.muro);
+    ctx.lineWidth = 3; ctx.strokeStyle = "#adb5bd"; ctx.stroke(c.muro);
+    ctx.lineWidth = 3 * CR_U + 6; ctx.strokeStyle = "#555c63"; ctx.stroke(c.centro);
+    ctx.lineWidth = 22; ctx.strokeStyle = "#868e96"; ctx.stroke(c.faixaInterna);
+    ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.stroke(c.fora);
+    ctx.strokeStyle = "#ffd43b"; ctx.stroke(c.dentro);
+    ctx.setLineDash([22, 22]); ctx.strokeStyle = "#ffffffaa"; ctx.stroke(c.linhaA); ctx.stroke(c.linhaB); ctx.setLineDash([]);
+    // linha de largada/chegada
+    const pl = pontoPista(pista, 0, 1), q = CR_U / 4;
+    ctx.save(); ctx.translate(pl.x, pl.y); ctx.rotate(pl.a);
+    for (let i = -6; i < 6; i++) for (let j = 0; j < 2; j++) { ctx.fillStyle = (i + j) % 2 ? "#111" : "#fff"; ctx.fillRect((j - 1) * q, i * q, q + 0.3, q + 0.3); }
+    ctx.restore();
     rivais.forEach(veiculo);
     veiculo(eu);
-    efeitos.forEach(e => { ctx.globalAlpha = Math.min(1, e.t / 0.4); ctx.font = `${Math.round(lf * 0.55)}px sans-serif`; ctx.fillText(e.e, e.x, Y(e.p)); });
+
+    // ⚡ e efeitos (sempre de pé na tela)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = `${Math.round(CR_U * z * 0.45)}px sans-serif`;
+    const volta = Math.floor(eu.p / L);
+    raios.forEach(r => {
+      if (r.pegoVolta === volta) return;
+      const d = r.s - (eu.p - volta * L);
+      if (Math.abs(d) > 12 && Math.abs(Math.abs(d) - L) > 12) return;
+      const pr = pontoPista(pista, eu.p + d, r.f), [sx, sy] = tela(pr.x, pr.y);
+      ctx.fillText("⚡", sx, sy);
+    });
+    efeitos.forEach(e => {
+      const [sx, sy] = tela(e.x, e.y);
+      ctx.globalAlpha = Math.min(1, e.t / 0.4); ctx.font = `${Math.round(CR_U * z * 0.6)}px sans-serif`; ctx.fillText(e.e, sx, sy);
+    });
     ctx.globalAlpha = 1;
 
-    // Placar
-    ctx.fillStyle = "#0006"; caminhoArred(ctx, 10, 10, W - 20, 10, 5); ctx.fill();
-    ctx.fillStyle = "#ffd23f"; caminhoArred(ctx, 10, 10, Math.max(10, (W - 20) * Math.min(1, eu.p / CHEGADA)), 10, 5); ctx.fill();
-    rivais.forEach(r => {
-      ctx.fillStyle = r.cor; ctx.beginPath();
-      ctx.arc(10 + (W - 20) * Math.max(0, Math.min(1, r.p / CHEGADA)), 15, 5, 0, 7); ctx.fill();
+    // Minimapa
+    const mm = Math.round(Math.min(120, W * 0.3)), mx = W - mm - 8, my = 8, [x0, y0, x1, y1] = pista.caixa;
+    const sc = (mm - 18) / Math.max(x1 - x0, y1 - y0);
+    ctx.fillStyle = "#00000055"; caminhoArred(ctx, mx, my, mm, mm, 12); ctx.fill();
+    ctx.save();
+    ctx.translate(mx + mm / 2, my + mm / 2); ctx.scale(sc, sc); ctx.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+    ctx.lineWidth = 6 / sc; ctx.strokeStyle = "#ced4da"; ctx.stroke(c.centro);
+    [...rivais, eu].forEach(o => {
+      const pr = pontoPista(pista, o.p, o.l);
+      ctx.fillStyle = o.cor; ctx.beginPath(); ctx.arc(pr.x, pr.y, (o.eu ? 6 : 4) / sc, 0, 7); ctx.fill();
+      if (o.eu) { ctx.lineWidth = 2 / sc; ctx.strokeStyle = "#fff"; ctx.stroke(); }
     });
-    const lugar = estado === "fim" ? lugarFinal : 1 + rivais.filter(r => r.p > eu.p).length;
-    ctx.font = `bold ${Math.round(Math.max(22, W * 0.07))}px sans-serif`; ctx.textBaseline = "top";
-    ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.strokeStyle = "#0008"; ctx.lineWidth = 4;
-    ctx.strokeText(`${lugar}º`, 14, 28); ctx.fillText(`${lugar}º`, 14, 28);
-    ctx.textAlign = "right"; ctx.font = `${Math.round(Math.max(20, W * 0.06))}px sans-serif`;
-    ctx.fillText(cargas ? "⚡".repeat(cargas) : "·", W - 14, 30);
+    ctx.restore();
 
-    // Contagem e chegada
+    // Placar: posição, volta e turbo
+    const lugar = estado === "fim" ? lugarFinal : 1 + rivais.filter(r => r.p > eu.p).length;
+    ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.lineWidth = 4; ctx.strokeStyle = "#0008"; ctx.fillStyle = "#fff";
+    ctx.font = `bold ${Math.round(Math.max(24, W * 0.08))}px sans-serif`;
+    ctx.strokeText(`${lugar}º`, 12, 10); ctx.fillText(`${lugar}º`, 12, 10);
+    ctx.font = `bold ${Math.round(Math.max(16, W * 0.045))}px sans-serif`;
+    const tv = `🔄 ${voltaAtual()}/${VOLTAS}`;
+    ctx.strokeText(tv, 12, 14 + W * 0.08); ctx.fillText(tv, 12, 14 + W * 0.08);
+    ctx.font = `${Math.round(Math.max(18, W * 0.05))}px sans-serif`;
+    ctx.fillText(cargas ? "⚡".repeat(cargas) : "", 12, 20 + W * 0.13);
+
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     if (estado === "contagem" || (estado === "correndo" && tCont > -0.8)) {
-      const txt = estado === "contagem" ? String(Math.min(3, Math.max(1, Math.ceil(tCont)))) : (idioma === "en" ? "GO!" : "JÁ!");
+      const txt = estado === "contagem" ? String(Math.min(3, Math.max(1, Math.ceil(tCont)))) : (en ? "GO!" : "JÁ!");
       ctx.font = `bold ${Math.round(W * 0.3)}px sans-serif`;
       ctx.lineWidth = 10; ctx.strokeStyle = "#0007"; ctx.fillStyle = estado === "contagem" ? "#ffd23f" : "#51cf66";
-      ctx.strokeText(txt, W / 2, H * 0.4); ctx.fillText(txt, W / 2, H * 0.4);
+      ctx.strokeText(txt, W / 2, H * 0.38); ctx.fillText(txt, W / 2, H * 0.38);
+    } else if (estado === "correndo" && voltaAtual() === VOLTAS && VOLTAS > 1 && (eu.p - (VOLTAS - 1) * L) < 4) {
+      ctx.font = `bold ${Math.round(W * 0.09)}px sans-serif`; ctx.lineWidth = 6; ctx.strokeStyle = "#0008"; ctx.fillStyle = "#fff";
+      const txt = en ? "🏁 LAST LAP!" : "🏁 ÚLTIMA VOLTA!";
+      ctx.strokeText(txt, W / 2, H * 0.3); ctx.fillText(txt, W / 2, H * 0.3);
     }
     if (estado === "fim") {
-      ctx.fillStyle = "#0008"; caminhoArred(ctx, W * 0.1, H * 0.25, W * 0.8, H * 0.3, 24); ctx.fill();
+      ctx.fillStyle = "#0008"; caminhoArred(ctx, W * 0.1, H * 0.22, W * 0.8, H * 0.3, 24); ctx.fill();
       ctx.font = `${Math.round(W * 0.16)}px sans-serif`;
-      ctx.fillText(["🏆", "🥈", "🥉"][lugarFinal - 1] || "🏁", W / 2, H * 0.34);
+      ctx.fillText(["🏆", "🥈", "🥉"][lugarFinal - 1] || "🏁", W / 2, H * 0.31);
       ctx.font = `bold ${Math.round(W * 0.1)}px sans-serif`; ctx.fillStyle = "#fff";
-      ctx.fillText(`${lugarFinal}º ${idioma === "en" ? "place" : "lugar"}!`, W / 2, H * 0.47);
+      ctx.fillText(`${lugarFinal}º ${en ? "place" : "lugar"}!`, W / 2, H * 0.44);
     }
   }
 
   // Controles
   const segurar = (el, on, off) => {
-    el.onpointerdown = e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} el.classList.add("ativo"); on(); };
+    el.onpointerdown = e => { e.preventDefault(); audio(); try { el.setPointerCapture(e.pointerId); } catch (_) {} el.classList.add("ativo"); on(); };
     el.onpointerup = el.onpointercancel = el.onlostpointercapture = () => { el.classList.remove("ativo"); if (off) off(); };
     el.oncontextmenu = e => e.preventDefault();
   };
@@ -1126,6 +1348,7 @@ function telaCorrida() {
   const teclas = e => {
     if (g !== geracao) { window.removeEventListener("keydown", teclas); window.removeEventListener("keyup", teclas); return; }
     const baixo = e.type === "keydown";
+    if (baixo) audio();
     if (e.key === "ArrowUp") { acelerando = baixo; e.preventDefault(); }
     else if (baixo && e.key === "ArrowLeft") { mudar(-1); e.preventDefault(); }
     else if (baixo && e.key === "ArrowRight") { mudar(1); e.preventDefault(); }
@@ -1137,11 +1360,13 @@ function telaCorrida() {
   const btnTurbo = $("#cTurbo");
   let antes = performance.now();
   const passo = agora => {
-    if (g !== geracao) return;
+    if (g !== geracao) { motor.parar(); motorRival.parar(); return; }
     const dt = Math.min(0.05, (agora - antes) / 1000);
     antes = agora;
     atualizar(dt);
     if (estado === "correndo" && tCont > -0.8) tCont -= dt;
+    let da = pontoPista(pista, eu.p, eu.l).a - camA;
+    camA += Math.atan2(Math.sin(da), Math.cos(da)) * Math.min(1, dt * 6);
     desenhar();
     btnTurbo.classList.toggle("vazio", cargas === 0);
     requestAnimationFrame(passo);
