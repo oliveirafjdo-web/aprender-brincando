@@ -1340,16 +1340,37 @@ function telaCorrida() {
     el.onpointerup = el.onpointercancel = el.onlostpointercapture = () => { el.classList.remove("ativo"); if (off) off(); };
     el.oncontextmenu = e => e.preventDefault();
   };
-  segurar($("#cAcel"), () => { acelerando = true; }, () => { acelerando = false; });
+  // acelera enquanto qualquer dedo estiver no botão ⬆️ ou na tela da pista
+  const dedos = new Set();
+  const acel = (id, on) => { on ? dedos.add(id) : dedos.delete(id); acelerando = dedos.size > 0; };
+  segurar($("#cAcel"), () => acel("botao", true), () => acel("botao", false));
   segurar($("#cEsq"), () => mudar(-1));
   segurar($("#cDir"), () => mudar(1));
   segurar($("#cTurbo"), turbo);
-  cv.onpointerdown = e => { const r = cv.getBoundingClientRect(); mudar(e.clientX - r.left < r.width / 2 ? -1 : 1); };
+  // Na tela: segurar = acelerar; arrastar o dedo para o lado = trocar de faixa
+  const inicioX = new Map();
+  let ultimoToque = 0;
+  cv.onpointerdown = e => {
+    e.preventDefault(); audio();
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    inicioX.set(e.pointerId, e.clientX);
+    acel(e.pointerId, true);
+    // dois toques rápidos = turbo
+    const agora = performance.now();
+    if (agora - ultimoToque < 350) { turbo(); ultimoToque = 0; } else ultimoToque = agora;
+  };
+  cv.onpointermove = e => {
+    if (!inicioX.has(e.pointerId)) return;
+    const d = e.clientX - inicioX.get(e.pointerId);
+    if (Math.abs(d) > 35) { mudar(d > 0 ? 1 : -1); inicioX.set(e.pointerId, e.clientX); }
+  };
+  cv.onpointerup = cv.onpointercancel = e => { inicioX.delete(e.pointerId); acel(e.pointerId, false); };
+  cv.oncontextmenu = e => e.preventDefault();
   const teclas = e => {
     if (g !== geracao) { window.removeEventListener("keydown", teclas); window.removeEventListener("keyup", teclas); return; }
     const baixo = e.type === "keydown";
     if (baixo) audio();
-    if (e.key === "ArrowUp") { acelerando = baixo; e.preventDefault(); }
+    if (e.key === "ArrowUp") { acel("teclado", baixo); e.preventDefault(); }
     else if (baixo && e.key === "ArrowLeft") { mudar(-1); e.preventDefault(); }
     else if (baixo && e.key === "ArrowRight") { mudar(1); e.preventDefault(); }
     else if (baixo && e.key === " ") { turbo(); e.preventDefault(); }
